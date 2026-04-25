@@ -22,13 +22,14 @@ type StdioMCPClientConfig struct {
 }
 
 type OAuthClientConfig struct {
-	ClientID     string   `json:"clientId,omitempty"`
-	ClientSecret string   `json:"clientSecret,omitempty"`
-	RedirectURI  string   `json:"redirectUri,omitempty"`
-	Scopes       []string `json:"scopes,omitempty"`
-	PKCEEnabled  bool     `json:"pkce,omitempty"`
-	TokenFile    string   `json:"tokenFile,omitempty"`
-	CallbackPort int      `json:"callbackPort,omitempty"`
+	ClientID              string   `json:"clientId,omitempty"`
+	ClientSecret          string   `json:"clientSecret,omitempty"`
+	RedirectURI           string   `json:"redirectUri,omitempty"`
+	Scopes                []string `json:"scopes,omitempty"`
+	PKCEEnabled           bool     `json:"pkce,omitempty"`
+	TokenFile             string   `json:"tokenFile,omitempty"`
+	CallbackPort          int      `json:"callbackPort,omitempty"`
+	AuthServerMetadataURL string   `json:"authServerMetadataUrl,omitempty"`
 }
 
 type SSEMCPClientConfig struct {

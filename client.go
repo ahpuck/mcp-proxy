@@ -35,12 +35,13 @@ func buildOAuthConfig(oc *OAuthClientConfig) client.OAuthConfig {
 		tokenFile = ".mcp-proxy-token.json"
 	}
 	return client.OAuthConfig{
-		ClientID:     oc.ClientID,
-		ClientSecret: oc.ClientSecret,
-		RedirectURI:  redirectURI,
-		Scopes:       oc.Scopes,
-		PKCEEnabled:  oc.PKCEEnabled,
-		TokenStore:   NewFileTokenStore(tokenFile),
+		ClientID:              oc.ClientID,
+		ClientSecret:          oc.ClientSecret,
+		RedirectURI:           redirectURI,
+		Scopes:                oc.Scopes,
+		PKCEEnabled:           oc.PKCEEnabled,
+		TokenStore:            NewFileTokenStore(tokenFile),
+		AuthServerMetadataURL: oc.AuthServerMetadataURL,
 	}
 }
 
