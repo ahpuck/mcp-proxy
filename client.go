@@ -16,11 +16,32 @@ import (
 )
 
 type Client struct {
-	name            string
-	needPing        bool
-	needManualStart bool
-	client          *client.Client
-	options         *OptionsV2
+	name              string
+	needPing          bool
+	needManualStart   bool
+	client            *client.Client
+	options           *OptionsV2
+	oauthCallbackPort int
+}
+
+// buildOAuthConfig constructs a transport.OAuthConfig from the proxy's OAuthClientConfig.
+func buildOAuthConfig(oc *OAuthClientConfig) client.OAuthConfig {
+	redirectURI := oc.RedirectURI
+	if redirectURI == "" && oc.CallbackPort > 0 {
+		redirectURI = fmt.Sprintf("http://127.0.0.1:%d/oauth/callback", oc.CallbackPort)
+	}
+	tokenFile := oc.TokenFile
+	if tokenFile == "" {
+		tokenFile = ".mcp-proxy-token.json"
+	}
+	return client.OAuthConfig{
+		ClientID:     oc.ClientID,
+		ClientSecret: oc.ClientSecret,
+		RedirectURI:  redirectURI,
+		Scopes:       oc.Scopes,
+		PKCEEnabled:  oc.PKCEEnabled,
+		TokenStore:   NewFileTokenStore(tokenFile),
+	}
 }
 
 func newMCPClient(name string, conf *MCPClientConfigV2) (*Client, error) {
@@ -49,16 +70,30 @@ func newMCPClient(name string, conf *MCPClientConfigV2) (*Client, error) {
 		if len(v.Headers) > 0 {
 			options = append(options, client.WithHeaders(v.Headers))
 		}
-		mcpClient, err := client.NewSSEMCPClient(v.URL, options...)
-		if err != nil {
-			return nil, err
+		var mcpClient *client.Client
+		var callbackPort int
+		if v.OAuth != nil {
+			oauthConf := buildOAuthConfig(v.OAuth)
+			callbackPort = v.OAuth.CallbackPort
+			var err error
+			mcpClient, err = client.NewOAuthSSEClient(v.URL, oauthConf, options...)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			var err error
+			mcpClient, err = client.NewSSEMCPClient(v.URL, options...)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return &Client{
-			name:            name,
-			needPing:        true,
-			needManualStart: true,
-			client:          mcpClient,
-			options:         conf.Options,
+			name:              name,
+			needPing:          true,
+			needManualStart:   true,
+			client:            mcpClient,
+			options:           conf.Options,
+			oauthCallbackPort: callbackPort,
 		}, nil
 	case *StreamableMCPClientConfig:
 		var options []transport.StreamableHTTPCOption
@@ -68,16 +103,30 @@ func newMCPClient(name string, conf *MCPClientConfigV2) (*Client, error) {
 		if v.Timeout > 0 {
 			options = append(options, transport.WithHTTPTimeout(v.Timeout))
 		}
-		mcpClient, err := client.NewStreamableHttpClient(v.URL, options...)
-		if err != nil {
-			return nil, err
+		var mcpClient *client.Client
+		var callbackPort int
+		if v.OAuth != nil {
+			oauthConf := buildOAuthConfig(v.OAuth)
+			callbackPort = v.OAuth.CallbackPort
+			var err error
+			mcpClient, err = client.NewOAuthStreamableHttpClient(v.URL, oauthConf, options...)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			var err error
+			mcpClient, err = client.NewStreamableHttpClient(v.URL, options...)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return &Client{
-			name:            name,
-			needPing:        true,
-			needManualStart: true,
-			client:          mcpClient,
-			options:         conf.Options,
+			name:              name,
+			needPing:          true,
+			needManualStart:   true,
+			client:            mcpClient,
+			options:           conf.Options,
+			oauthCallbackPort: callbackPort,
 		}, nil
 	}
 	return nil, errors.New("invalid client type")
@@ -87,7 +136,18 @@ func (c *Client) addToMCPServer(ctx context.Context, clientInfo mcp.Implementati
 	if c.needManualStart {
 		err := c.client.Start(ctx)
 		if err != nil {
-			return err
+			if c.oauthCallbackPort > 0 && client.IsOAuthAuthorizationRequiredError(err) {
+				log.Printf("<%s> OAuth authorization required during Start, initiating browser flow", c.name)
+				if flowErr := handleOAuthFlow(err, c.oauthCallbackPort); flowErr != nil {
+					return fmt.Errorf("OAuth flow failed: %w", flowErr)
+				}
+				// Retry Start after successful OAuth flow
+				if err = c.client.Start(ctx); err != nil {
+					return fmt.Errorf("Start failed after OAuth flow: %w", err)
+				}
+			} else {
+				return err
+			}
 		}
 	}
 	initRequest := mcp.InitializeRequest{}
@@ -100,7 +160,19 @@ func (c *Client) addToMCPServer(ctx context.Context, clientInfo mcp.Implementati
 	}
 	_, err := c.client.Initialize(ctx, initRequest)
 	if err != nil {
-		return err
+		if c.oauthCallbackPort > 0 && client.IsOAuthAuthorizationRequiredError(err) {
+			log.Printf("<%s> OAuth authorization required during Initialize, initiating browser flow", c.name)
+			if flowErr := handleOAuthFlow(err, c.oauthCallbackPort); flowErr != nil {
+				return fmt.Errorf("OAuth flow failed: %w", flowErr)
+			}
+			// Retry Initialize after successful OAuth flow
+			_, err = c.client.Initialize(ctx, initRequest)
+			if err != nil {
+				return fmt.Errorf("Initialize failed after OAuth flow: %w", err)
+			}
+		} else {
+			return err
+		}
 	}
 	log.Printf("<%s> Successfully initialized MCP client", c.name)
 
