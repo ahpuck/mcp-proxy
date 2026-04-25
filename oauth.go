@@ -132,30 +132,33 @@ func handleOAuthFlow(oauthErr error, callbackPort int) error {
 	resultCh := make(chan callbackResult, 1)
 
 	// Start local callback server
+	var callbackOnce sync.Once
 	mux := http.NewServeMux()
 	mux.HandleFunc("/oauth/callback", func(w http.ResponseWriter, r *http.Request) {
-		code := r.URL.Query().Get("code")
-		cbState := r.URL.Query().Get("state")
-		errParam := r.URL.Query().Get("error")
+		callbackOnce.Do(func() {
+			code := r.URL.Query().Get("code")
+			cbState := r.URL.Query().Get("state")
+			errParam := r.URL.Query().Get("error")
 
-		if errParam != "" {
-			errDesc := r.URL.Query().Get("error_description")
-			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprintf(w, "Authorization failed: %s - %s", errParam, errDesc)
-			resultCh <- callbackResult{err: fmt.Errorf("OAuth error: %s - %s", errParam, errDesc)}
-			return
-		}
+			if errParam != "" {
+				errDesc := r.URL.Query().Get("error_description")
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprintf(w, "Authorization failed: %s - %s", errParam, errDesc)
+				resultCh <- callbackResult{err: fmt.Errorf("OAuth error: %s - %s", errParam, errDesc)}
+				return
+			}
 
-		if code == "" {
-			w.WriteHeader(http.StatusBadRequest)
-			fmt.Fprint(w, "Missing authorization code")
-			resultCh <- callbackResult{err: fmt.Errorf("missing authorization code in callback")}
-			return
-		}
+			if code == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprint(w, "Missing authorization code")
+				resultCh <- callbackResult{err: fmt.Errorf("missing authorization code in callback")}
+				return
+			}
 
-		w.Header().Set("Content-Type", "text/html")
-		fmt.Fprint(w, "<html><body><h1>Authorization successful!</h1><p>You can close this tab.</p></body></html>")
-		resultCh <- callbackResult{code: code, state: cbState}
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, "<html><body><h1>Authorization successful!</h1><p>You can close this tab.</p></body></html>")
+			resultCh <- callbackResult{code: code, state: cbState}
+		})
 	})
 
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", callbackPort))
