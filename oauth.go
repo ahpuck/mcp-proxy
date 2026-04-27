@@ -86,6 +86,59 @@ func (s *FileTokenStore) SaveToken(ctx context.Context, token *transport.Token) 
 	return nil
 }
 
+// clientRegistration holds a dynamically-registered client_id and optional secret,
+// persisted so that refresh tokens remain valid across proxy restarts.
+type clientRegistration struct {
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret,omitempty"`
+}
+
+// clientRegistrationPath returns the path for persisting a dynamic client registration
+// alongside the token file (e.g., /path/to/datadog.json → /path/to/datadog.client.json).
+func clientRegistrationPath(tokenFile string) string {
+	ext := filepath.Ext(tokenFile)
+	return tokenFile[:len(tokenFile)-len(ext)] + ".client" + ext
+}
+
+// loadClientRegistration reads a previously saved dynamic client registration.
+func loadClientRegistration(tokenFile string) *clientRegistration {
+	path := clientRegistrationPath(tokenFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var reg clientRegistration
+	if err := json.Unmarshal(data, &reg); err != nil {
+		return nil
+	}
+	if reg.ClientID == "" {
+		return nil
+	}
+	return &reg
+}
+
+// saveClientRegistration persists a dynamic client registration to disk.
+func saveClientRegistration(tokenFile, clientID, clientSecret string) {
+	path := clientRegistrationPath(tokenFile)
+	dir := filepath.Dir(path)
+	_ = os.MkdirAll(dir, 0700)
+	reg := clientRegistration{ClientID: clientID, ClientSecret: clientSecret}
+	data, err := json.MarshalIndent(reg, "", "  ")
+	if err != nil {
+		log.Printf("Failed to marshal client registration: %v", err)
+		return
+	}
+	tmpPath := path + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
+		log.Printf("Failed to write client registration: %v", err)
+		return
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		log.Printf("Failed to rename client registration file: %v", err)
+	}
+}
+
 // handleOAuthFlow runs a browser-based OAuth authorization flow.
 // It extracts the OAuthHandler from the error, starts a local callback server,
 // opens the browser for authorization, waits for the callback, and exchanges the code.
