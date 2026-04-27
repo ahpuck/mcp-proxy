@@ -21,15 +21,28 @@ type StdioMCPClientConfig struct {
 	Args    []string          `json:"args"`
 }
 
+type OAuthClientConfig struct {
+	ClientID              string   `json:"clientId,omitempty"`
+	ClientSecret          string   `json:"clientSecret,omitempty"`
+	RedirectURI           string   `json:"redirectUri,omitempty"`
+	Scopes                []string `json:"scopes,omitempty"`
+	PKCEEnabled           bool     `json:"pkce,omitempty"`
+	TokenFile             string   `json:"tokenFile,omitempty"`
+	CallbackPort          int      `json:"callbackPort,omitempty"`
+	AuthServerMetadataURL string   `json:"authServerMetadataUrl,omitempty"`
+}
+
 type SSEMCPClientConfig struct {
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers"`
+	URL     string             `json:"url"`
+	Headers map[string]string  `json:"headers"`
+	OAuth   *OAuthClientConfig `json:"oauth,omitempty"`
 }
 
 type StreamableMCPClientConfig struct {
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers"`
-	Timeout time.Duration     `json:"timeout"`
+	URL     string             `json:"url"`
+	Headers map[string]string  `json:"headers"`
+	Timeout time.Duration      `json:"timeout"`
+	OAuth   *OAuthClientConfig `json:"oauth,omitempty"`
 }
 
 type MCPClientType string
@@ -91,6 +104,9 @@ type MCPClientConfigV2 struct {
 	Headers map[string]string `json:"headers,omitempty"`
 	Timeout time.Duration     `json:"timeout,omitempty"`
 
+	// OAuth
+	OAuth *OAuthClientConfig `json:"oauth,omitempty"`
+
 	Options *OptionsV2 `json:"options,omitempty"`
 }
 
@@ -111,11 +127,13 @@ func parseMCPClientConfigV2(conf *MCPClientConfigV2) (any, error) {
 				URL:     conf.URL,
 				Headers: conf.Headers,
 				Timeout: conf.Timeout,
+				OAuth:   conf.OAuth,
 			}, nil
 		} else {
 			return &SSEMCPClientConfig{
 				URL:     conf.URL,
 				Headers: conf.Headers,
+				OAuth:   conf.OAuth,
 			}, nil
 		}
 	}
